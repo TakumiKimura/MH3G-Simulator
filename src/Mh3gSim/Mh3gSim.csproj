@@ -7,7 +7,8 @@
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>MH3GSkillSim</AssemblyName>
-    <Version>1.2.0</Version>
+    <Version>1.3.0</Version>
+    <Product>MH3G スキルシミュレーター（TakumiKimura 個人改造版）</Product>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
   </PropertyGroup>
 
