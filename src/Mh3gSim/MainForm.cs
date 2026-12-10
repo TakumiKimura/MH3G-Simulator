@@ -34,6 +34,7 @@ internal sealed class MainForm : Form
     private readonly NumericUpDown weaponSlotBox = Number(0, 3, 0);
     private readonly NumericUpDown maxResultsBox = Number(10, 2000, 200);
     private readonly CheckBox avoidNegativeBox = new() { Text = "マイナススキルを発動させない", Checked = true, AutoSize = true };
+    private readonly ComboBox[] fixedArmorBoxes = new ComboBox[ArmorParts.Count];
 
     // スキル
     private readonly TextBox skillFilterBox = new() { PlaceholderText = "スキル名で絞り込み", Dock = DockStyle.Top };
@@ -56,6 +57,7 @@ internal sealed class MainForm : Form
     private readonly Button searchButton = new() { Text = "検索", Width = 110, Height = 32 };
     private readonly Button cancelButton = new() { Text = "中止", Width = 80, Height = 32, Enabled = false };
     private readonly Button exportButton = new() { Text = "テキスト保存", Width = 110, Height = 32, Enabled = false };
+    private readonly Button additionalSkillsButton = new() { Text = "この装備に追加できるスキル", AutoSize = true, Enabled = false };
     private readonly ProgressBar progressBar = new() { Width = 180, Height = 20 };
     private readonly Label statusLabel = new() { AutoSize = true, Padding = new Padding(0, 6, 0, 0) };
     private readonly Label excludedLabel = new() { AutoSize = true, Padding = new Padding(0, 6, 0, 0) };
@@ -99,6 +101,7 @@ internal sealed class MainForm : Form
     {
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, Padding = new Padding(6) };
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
@@ -114,9 +117,65 @@ internal sealed class MainForm : Form
         basic.Controls.Add(basicGrid);
         layout.Controls.Add(basic);
 
+        layout.Controls.Add(BuildFixedArmorGroup());
         layout.Controls.Add(BuildSkillGroup());
         layout.Controls.Add(BuildCharmGroup());
         return layout;
+    }
+
+    private sealed record ArmorChoice(Armor? Armor, bool Unavailable = false)
+    {
+        public override string ToString() => Armor == null ? "（固定しない）" : Armor.Name + (Unavailable ? "（条件外）" : "");
+    }
+
+    private SearchCondition ReadArmorFilters() => new()
+    {
+        IsGunner = classBox.SelectedIndex == 1, IsFemale = genderBox.SelectedIndex == 1,
+        MaxRarity = (int)rarityBox.Value, ExcludedArmorIds = [.. excludedArmorIds],
+    };
+
+    private Control BuildFixedArmorGroup()
+    {
+        var group = new GroupBox { Text = "固定する防具", Dock = DockStyle.Fill, AutoSize = true };
+        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 4 };
+        for (var column = 0; column < 2; column++)
+        {
+            grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        }
+        for (var part = 0; part < ArmorParts.Count; part++)
+        {
+            var box = new ComboBox { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList,
+                AutoCompleteSource = AutoCompleteSource.ListItems, AutoCompleteMode = AutoCompleteMode.SuggestAppend,
+                AccessibleName = $"{ArmorParts.Names[part]}の固定防具", DropDownWidth = 240 };
+            fixedArmorBoxes[part] = box;
+            AddLabeled(grid, ArmorParts.Names[part], box);
+        }
+        group.Controls.Add(grid);
+        RefreshFixedArmorChoices();
+        classBox.SelectedIndexChanged += (_, _) => RefreshFixedArmorChoices();
+        genderBox.SelectedIndexChanged += (_, _) => RefreshFixedArmorChoices();
+        rarityBox.ValueChanged += (_, _) => RefreshFixedArmorChoices();
+        return group;
+    }
+
+    private void RefreshFixedArmorChoices()
+    {
+        var filters = ReadArmorFilters();
+        for (var part = 0; part < ArmorParts.Count; part++)
+        {
+            var box = fixedArmorBoxes[part];
+            var selected = (box.SelectedItem as ArmorChoice)?.Armor;
+            var choices = data.Armors.Where(a => a.Part == part && filters.AllowsArmor(a))
+                .OrderBy(a => a.Name).Select(a => new ArmorChoice(a)).ToList();
+            choices.Insert(0, new ArmorChoice(null));
+            if (selected != null && !filters.AllowsArmor(selected)) choices.Add(new ArmorChoice(selected, true));
+            box.BeginUpdate();
+            box.Items.Clear();
+            box.Items.AddRange([.. choices]);
+            box.SelectedIndex = choices.FindIndex(c => c.Armor == selected);
+            box.EndUpdate();
+        }
     }
 
     private Control BuildSkillGroup()
@@ -204,6 +263,9 @@ internal sealed class MainForm : Form
         var split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal };
         split.Panel1.Controls.Add(resultGrid);
         split.Panel2.Controls.Add(detailBox);
+        var detailActions = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true };
+        detailActions.Controls.Add(additionalSkillsButton);
+        split.Panel2.Controls.Add(detailActions);
         panel.Controls.Add(split);
         panel.Controls.Add(toolbar);
         Load += (_, _) => split.SplitterDistance = 330;
@@ -212,7 +274,8 @@ internal sealed class MainForm : Form
         searchButton.Click += async (_, _) => await RunSearchSafelyAsync();
         cancelButton.Click += (_, _) => searchCancellation?.Cancel();
         exportButton.Click += (_, _) => SaveAllResults();
-        clearExcludedButton.Click += (_, _) => { excludedArmorIds.Clear(); UpdateExcludedLabel(); };
+        additionalSkillsButton.Click += (_, _) => ShowAdditionalSkills();
+        clearExcludedButton.Click += (_, _) => { excludedArmorIds.Clear(); UpdateExcludedLabel(); RefreshFixedArmorChoices(); };
         return panel;
     }
 
@@ -241,14 +304,30 @@ internal sealed class MainForm : Form
         resultGrid.CurrentCellChanged += (_, _) => ShowSelectedDetail();
 
         var menu = new ContextMenuStrip();
+        var fixMenu = new ToolStripMenuItem("防具を固定して再検索");
+        menu.Items.Add(fixMenu);
         for (var part = 0; part < ArmorParts.Count; part++)
         {
             var index = part;
+            fixMenu.DropDownItems.Add(ArmorParts.Names[part], null, async (_, _) =>
+            {
+                if (SelectedResult() is not { } selected) return;
+                var box = fixedArmorBoxes[index];
+                var choice = box.Items.Cast<ArmorChoice>().FirstOrDefault(c => c.Armor == selected.Armors[index] && !c.Unavailable);
+                if (choice == null)
+                {
+                    MessageBox.Show(this, "この防具は現在の検索条件では使えません。", Text);
+                    return;
+                }
+                box.SelectedItem = choice;
+                await RunSearchSafelyAsync();
+            });
             menu.Items.Add($"この{ArmorParts.Names[part]}防具を除外して再検索", null, async (_, _) => await ExcludeAndSearch(index));
         }
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("この結果をコピー", null, (_, _) => CopySelectedResult());
         menu.Items.Add("この結果をテキスト保存", null, (_, _) => SaveSelectedResult());
+        menu.Opening += (_, e) => e.Cancel = isSearching || SelectedResult() == null;
         resultGrid.ContextMenuStrip = menu;
         resultGrid.CellMouseDown += (_, e) =>
         {
@@ -347,8 +426,14 @@ internal sealed class MainForm : Form
     private async Task ExcludeAndSearch(int part)
     {
         if (SelectedResult() is not { } result) return;
+        if ((fixedArmorBoxes[part].SelectedItem as ArmorChoice)?.Armor == result.Armors[part])
+        {
+            MessageBox.Show(this, $"「固定する防具」で{ArmorParts.Names[part]}の固定を解除してから除外してください。", Text);
+            return;
+        }
         excludedArmorIds.Add(result.Armors[part].Id);
         UpdateExcludedLabel();
+        RefreshFixedArmorChoices();
         await RunSearchSafelyAsync();
     }
 
@@ -362,6 +447,20 @@ internal sealed class MainForm : Form
         }
     }
 
+    private SearchCondition? ReadArmorCondition()
+    {
+        var filters = ReadArmorFilters();
+        var fixedArmors = fixedArmorBoxes.Select(b => ((ArmorChoice)b.SelectedItem!).Armor)
+            .OfType<Armor>().ToDictionary(a => a.Part);
+        var unavailable = fixedArmors.Values.Where(a => !filters.AllowsArmor(a)).Select(a => a.Name).ToList();
+        if (unavailable.Count > 0)
+        {
+            MessageBox.Show(this, $"固定した{string.Join("、", unavailable)}は現在の条件では使えません。固定防具か基本条件を変更してください。", Text);
+            return null;
+        }
+        return filters with { FixedArmors = fixedArmors };
+    }
+
     private async Task RunSearchAsync()
     {
         var requirements = requirementListBox.Items.Cast<SkillItem>()
@@ -372,17 +471,14 @@ internal sealed class MainForm : Form
             return;
         }
 
+        if (ReadArmorCondition() is not { } filters) return;
         var autoCharm = charmAutoRadio.Checked;
-        var condition = new SearchCondition
+        var condition = filters with
         {
             Requirements = requirements,
-            IsGunner = classBox.SelectedIndex == 1,
-            IsFemale = genderBox.SelectedIndex == 1,
-            MaxRarity = (int)rarityBox.Value,
             WeaponSlots = (int)weaponSlotBox.Value,
             Charms = autoCharm ? [] : [charmEditor.Charm],
             AvoidNegativeSkills = avoidNegativeBox.Checked,
-            ExcludedArmorIds = [.. excludedArmorIds],
             MaxResults = (int)maxResultsBox.Value,
         };
 
@@ -453,6 +549,7 @@ internal sealed class MainForm : Form
         searchButton.Enabled = !searching;
         cancelButton.Enabled = searching;
         exportButton.Enabled = !searching && results.Count > 0;
+        additionalSkillsButton.Enabled = !searching && results.Count > 0;
         progressBar.Value = 0;
         if (searching) statusLabel.Text = "検索中…";
     }
@@ -499,11 +596,24 @@ internal sealed class MainForm : Form
 
     private int SelectedIndex()
     {
-        var index = resultGrid.CurrentRow?.Index ?? -1;
+        var index = resultGrid.CurrentRow?.Cells["No"].Value is int number ? number - 1 : -1;
         return index >= 0 && index < results.Count ? index : -1;
     }
 
     private SearchResult? SelectedResult() => SelectedIndex() is var index and >= 0 ? results[index] : null;
+
+    private void ShowAdditionalSkills()
+    {
+        if (lastCondition == null || SelectedIndex() is not (var index and >= 0)) return;
+        if (ReadArmorCondition() is not { } filters) return;
+        var condition = filters with { Requirements = lastCondition.Requirements, WeaponSlots = lastCondition.WeaponSlots,
+            AvoidNegativeSkills = avoidNegativeBox.Checked };
+        var basis = results[index];
+        var charm = suggestions?[index] is { Requirement.IsZero: false } suggestion
+            ? suggestion.Availability!.Examples.First().ToCharm() : basis.Charm;
+        using var dialog = new AdditionalSkillsForm(searcher, condition, basis, charm);
+        dialog.ShowDialog(this);
+    }
 
     private void UpdateExcludedLabel() => excludedLabel.Text = excludedArmorIds.Count == 0
         ? ""

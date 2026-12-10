@@ -124,7 +124,7 @@ public sealed record CharmSkillRange(string Skill, int Min, int Max);
 
 public sealed record SkillRequirement(string System, int Points, string ActivationName);
 
-public sealed class SearchCondition
+public sealed record SearchCondition
 {
     public List<SkillRequirement> Requirements { get; init; } = [];
     public bool IsGunner { get; init; }
@@ -134,26 +134,19 @@ public sealed class SearchCondition
     public List<Charm> Charms { get; init; } = [];
     public bool AvoidNegativeSkills { get; init; } = true;
     public HashSet<int> ExcludedArmorIds { get; init; } = [];
+    /// <summary>部位番号ごとに必ず装備する防具。</summary>
+    public Dictionary<int, Armor> FixedArmors { get; init; } = [];
     public int MaxResults { get; init; } = 200;
 
+    public bool AllowsArmor(Armor armor) =>
+        (IsGunner ? armor.Gunner : armor.Blade) && (IsFemale ? armor.Female : armor.Male)
+        && armor.Rarity <= MaxRarity && !ExcludedArmorIds.Contains(armor.Id);
+
     /// <summary>お守りの候補だけを差し替えた複製。</summary>
-    public SearchCondition WithCharms(List<Charm> charms) => Copy(charms, MaxResults);
+    public SearchCondition WithCharms(List<Charm> charms) => this with { Charms = charms };
 
     /// <summary>結果の保持件数だけを差し替えた複製。</summary>
-    public SearchCondition WithMaxResults(int maxResults) => Copy(Charms, maxResults);
-
-    private SearchCondition Copy(List<Charm> charms, int maxResults) => new()
-    {
-        Requirements = Requirements,
-        IsGunner = IsGunner,
-        IsFemale = IsFemale,
-        MaxRarity = MaxRarity,
-        WeaponSlots = WeaponSlots,
-        Charms = charms,
-        AvoidNegativeSkills = AvoidNegativeSkills,
-        ExcludedArmorIds = ExcludedArmorIds,
-        MaxResults = maxResults,
-    };
+    public SearchCondition WithMaxResults(int maxResults) => this with { MaxResults = maxResults };
 }
 
 public sealed record PlacedDecoration(Decoration Decoration, string Location);
@@ -165,6 +158,7 @@ public sealed record ActiveSkill(string System, int Total, SkillActivation Activ
 
 /// <param name="TruncatedSolves">装飾品探索を上限で打ち切った構成の数 (0 でなければ見落としの可能性がある)</param>
 public sealed record SearchOutcome(List<SearchResult> Results, int TruncatedSolves);
+public sealed record AdditionalSkillCheck(SkillRequirement Skill, SearchResult? Example, int TruncatedSolves);
 
 public sealed class SearchResult
 {

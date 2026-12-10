@@ -17,6 +17,49 @@ public sealed class SkillSearcher
         return run.Execute(progress);
     }
 
+    /// <summary>選択した装備のプラススキルを保って、各系統の次の発動段階を一つずつ試す。</summary>
+    public IEnumerable<AdditionalSkillCheck> CheckAdditionalSkills(SearchCondition condition, SearchResult basis,
+        Charm charm, CancellationToken cancellation)
+    {
+        var keep = condition.Requirements.ToDictionary(r => r.System);
+        foreach (var active in basis.ActiveSkills.Where(s => !s.IsNegative))
+            keep[active.System] = new SkillRequirement(active.System, active.Activation.Points, active.Activation.Name);
+
+        var targets = from system in data.SkillSystems
+                      let points = basis.SkillTotals.GetValueOrDefault(system.System)
+                      let next = system.Activations.Where(a => a.Points > 0 && a.Points > points).MinBy(a => a.Points)
+                      where next != null
+                      orderby next.Points - points, next.Name
+                      select new SkillRequirement(system.System, next.Points, next.Name);
+
+        var currentArmors = basis.Armors.ToDictionary(a => a.Part);
+        var canKeepArmors = basis.Armors.All(condition.AllowsArmor)
+            && condition.FixedArmors.All(p => currentArmors[p.Key].Id == p.Value.Id);
+        foreach (var target in targets)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var trial = condition with
+            {
+                Requirements = [.. keep.Values.Where(r => r.System != target.System), target],
+                Charms = [charm], MaxResults = 1,
+            };
+            var truncated = 0;
+            SearchResult? Try(SearchCondition limits)
+            {
+                var run = new SearchRun(data, limits, cancellation, firstMatch: true);
+                var example = run.FindBest(charm);
+                truncated += run.TruncatedSolves;
+                return example;
+            }
+
+            var example = canKeepArmors ? Try(trial with { FixedArmors = currentArmors }) : null;
+            if (example == null && (!canKeepArmors || condition.FixedArmors.Count < ArmorParts.Count))
+                example = Try(trial);
+            cancellation.ThrowIfCancellationRequested();
+            yield return new AdditionalSkillCheck(target, example, truncated);
+        }
+    }
+
     /// <summary>
     /// お守りだけを入れ替えて何度も「最上位の 1 件」を探すための下準備 (防具の候補づくりを 1 回で済ませる)。
     /// condition.Charms には試すお守りを全部入れておく (マイナスになり得る系統とスロット上限の見積もりに使う)。
@@ -68,6 +111,7 @@ public sealed class SkillSearcher
         private readonly GameData data;
         private readonly SearchCondition condition;
         private readonly CancellationToken cancellation;
+        private readonly bool firstMatch;
         private readonly string[] systems;
         private readonly int[] targets;
         private readonly DecorationSolver solver;
@@ -93,11 +137,12 @@ public sealed class SkillSearcher
         private readonly Dictionary<Decoration, int[]> decorationNegativePoints = [];
         private int[] charmNegativePoints = [];
 
-        public SearchRun(GameData data, SearchCondition condition, CancellationToken cancellation)
+        public SearchRun(GameData data, SearchCondition condition, CancellationToken cancellation, bool firstMatch = false)
         {
             this.data = data;
             this.condition = condition;
             this.cancellation = cancellation;
+            this.firstMatch = firstMatch;
             systems = condition.Requirements.Select(r => r.System).ToArray();
             targets = condition.Requirements.Select(r => r.Points).ToArray();
             solver = new DecorationSolver(systems, targets, data.Decorations);
@@ -155,15 +200,16 @@ public sealed class SkillSearcher
                     points[k] = body.Points[k] + CharmPoints(charm, systems[k]);
                 Dfs(1, points, body.Slots, 1, body.MaxDefense);
                 onBodyDone?.Invoke();
+                if (firstMatch && results.Count > 0) break;
             }
         }
 
-        private List<Armor> BuildPool(int part) =>
-            data.Armors.Where(a => a.Part == part
-                && (condition.IsGunner ? a.Gunner : a.Blade)
-                && (condition.IsFemale ? a.Female : a.Male)
-                && a.Rarity <= condition.MaxRarity
-                && !condition.ExcludedArmorIds.Contains(a.Id)).ToList();
+        private List<Armor> BuildPool(int part)
+        {
+            var fixedArmor = condition.FixedArmors.GetValueOrDefault(part);
+            return data.Armors.Where(a => a.Part == part && (fixedArmor == null || a.Id == fixedArmor.Id)
+                && condition.AllowsArmor(a)).ToList();
+        }
 
         /// <summary>
         /// マイナススキル回避時に、要求外でも候補の同一視・支配判定で比べる必要がある系統。
@@ -305,6 +351,7 @@ public sealed class SkillSearcher
                 for (var k = 0; k < next.Length; k++) next[k] += delta[k];
                 var slots = slotTotal + (candidate.IsTorsoUp ? body.Slots : candidate.Slots);
                 Dfs(depth + 1, next, slots, bodyMultiplier + (candidate.IsTorsoUp ? 1 : 0), defense + candidate.MaxDefense);
+                if (firstMatch && results.Count > 0) return;
             }
         }
 
@@ -407,8 +454,10 @@ public sealed class SkillSearcher
                 }
                 foreach (var member in chosen[part].Members)
                 {
+                    cancellation.ThrowIfCancellationRequested();
                     chosenMembers[part] = member;
                     Walk(part + 1, maxDefense + member.MaxDefense, defense + member.Defense);
+                    if (firstMatch && best != null) return;
                 }
             }
 

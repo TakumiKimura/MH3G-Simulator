@@ -31,6 +31,37 @@ var condition = new SearchCondition
         return new Charm { Skill1 = p[0], Points1 = int.Parse(p[1]), Skill2 = p[2], Points2 = int.Parse(p[3]), Slots = int.Parse(p[4]) };
     }).DefaultIfEmpty(Charm.None).ToList(),
 };
+if (args.Contains("--equipment-test"))
+{
+    // レザー一式では採取+2に珠だけで届く。酸素無限を足すには頭の交換も必要。
+    var searcher = new SkillSearcher(data);
+    var leather = data.Armors.Where(a => a.Rarity == 1 && a.Name.StartsWith("レザー")).ToDictionary(a => a.Part);
+    var locked = new SearchCondition
+    {
+        FixedArmors = leather, MaxRarity = 1, WeaponSlots = 2,
+        Requirements = [new SkillRequirement("高速収集", 10, "高速収集")],
+    };
+    var token = CancellationToken.None;
+    var basis = searcher.Search(locked, null, token).Results.Single();
+    var partial = locked with { FixedArmors = leather.Where(p => p.Key != 0).ToDictionary() };
+    var checks = searcher.CheckAdditionalSkills(partial, basis, Charm.None, token).ToList();
+    var upgrade = checks.Single(c => c.Skill.System == "採取");
+    var oxygen = checks.Single(c => c.Skill.System == "酸素");
+    var excluded = partial with { ExcludedArmorIds = [data.Armors.Single(a => a.Name == "モガピスカノーズ").Id] };
+    var none = searcher.CheckAdditionalSkills(excluded, basis, Charm.None, token).Single(c => c.Skill.System == "酸素");
+    var auto = new CharmFinder(searcher).Find(locked, [new CharmRequirement { Points = [0], Slots = 0 }], null, token);
+    var passed = basis.Armors.All(a => a.Id == leather[a.Part].Id) && basis.Equivalents.All(e => e.Count == 0)
+        && auto.Suggestions.Single().Best.Armors.SequenceEqual(basis.Armors)
+        && searcher.Search(locked with { ExcludedArmorIds = [leather[0].Id] }, null, token).Results.Count == 0
+        && upgrade.Skill.Points == 15 && upgrade.Example?.Armors.SequenceEqual(basis.Armors) == true
+        && oxygen.Example?.Armors[0].Name == "モガピスカノーズ" && none.Example == null
+        && checks.Where(c => c.Example != null).All(c => c.Example!.SkillTotals[c.Skill.System] >= c.Skill.Points
+            && basis.ActiveSkills.All(s => c.Example.SkillTotals.GetValueOrDefault(s.System) >= s.Activation.Points)
+            && c.Example.ActiveSkills.All(s => !s.IsNegative)
+            && partial.FixedArmors.All(p => c.Example.Armors[p.Key].Id == p.Value.Id));
+    Console.WriteLine(passed ? "equipment-test: OK" : "equipment-test: NG");
+    return passed ? 0 : 1;
+}
 if (args.Contains("--solver-test"))
 {
     // 副スキルが互いにマイナスの珠 (匠珠 / 斬鉄珠) を両方使わないと満たせないケース
