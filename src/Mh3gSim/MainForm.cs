@@ -48,7 +48,12 @@ internal sealed class MainForm : Form
     private readonly RadioButton charmAutoRadio = new() { Text = "自動計算 (成立するお守りを探す)", AutoSize = true };
     private readonly RadioButton ownedCharmRadio = new() { Text = "所持護石で検索", AutoSize = true };
     private readonly Label ownedCharmLabel = new() { Text = "セーブファイルを選んでください。", AutoSize = true };
+    private readonly ComboBox ownedSaveBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 355,
+        DropDownWidth = 660, AccessibleName = "検出したキャラクターセーブ", Visible = false };
     private string? ownedCharmPath;
+    private bool charmModeChosen;
+    private bool ShowSaveChoices => ownedCharmRadio.Checked && ownedSaveBox.Items.Count > 0
+        && (ownedSaveBox.Items.Count > 1 || ownedCharmPath == null);
     /// <summary>自動計算で候補にするお守りのテーブル (先頭は「すべて」)。</summary>
     private readonly ComboBox charmTableBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 70, Enabled = false };
     /// <summary>入力中のお守りが出るテーブル (自分のテーブルを調べる手がかり)。</summary>
@@ -97,6 +102,7 @@ internal sealed class MainForm : Form
         LoadCharm();
         UpdateExcludedLabel();
         statusLabel.Text = $"防具 {data.Armors.Count} / 装飾品 {data.Decorations.Count} / スキル系統 {data.SkillSystems.Count}";
+        Shown += async (_, _) => await DetectCharmSavesAsync();
     }
 
     // ───────── 画面構築 ─────────
@@ -251,7 +257,7 @@ internal sealed class MainForm : Form
         modes.Controls.Add(charmAutoRadio, 1, 0);
         modes.Controls.Add(ownedCharmRadio, 0, 1);
         modes.Controls.Add(browse, 1, 1);
-        browse.Click += (_, _) => SelectCharmSave();
+        browse.Click += (_, _) => { charmModeChosen = true; SelectCharmSave(); };
         var tableRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
         var tableCaption = new Label { Text = "自動計算で使うテーブル", AutoSize = true, Padding = new Padding(3, 5, 0, 0) };
         tableRow.Controls.AddRange([tableCaption, charmTableBox]);
@@ -260,7 +266,18 @@ internal sealed class MainForm : Form
         stack.Controls.Add(tableRow);
         stack.Controls.Add(charmEditor);
         stack.Controls.Add(charmTablesLabel);
+        stack.Controls.Add(ownedSaveBox);
         stack.Controls.Add(ownedCharmLabel);
+        ownedSaveBox.SelectionChangeCommitted += (_, _) =>
+        {
+            if (ownedSaveBox.SelectedItem is not CemuSaveSlot slot) return;
+            if (ReadOwnedCharms(slot.FilePath) == null)
+            {
+                ownedSaveBox.SelectedIndex = IndexOfSave(ownedCharmPath);
+                return;
+            }
+            ChooseCharmSave(slot.FilePath);
+        };
         group.Controls.Add(stack);
         charmEditor.CharmChanged += (_, _) =>
         {
@@ -273,9 +290,13 @@ internal sealed class MainForm : Form
             charmEditor.Enabled = charmInputRadio.Checked;
             tableRow.Visible = charmTableBox.Enabled = charmAutoRadio.Checked;
             ownedCharmLabel.Visible = ownedCharmRadio.Checked;
+            ownedSaveBox.Visible = ShowSaveChoices;
         }
         foreach (var radio in new[] { charmInputRadio, charmAutoRadio, ownedCharmRadio })
+        {
             radio.CheckedChanged += (_, _) => UpdateMode();
+            radio.Click += (_, _) => charmModeChosen = true;
+        }
         UpdateMode();
         return group;
     }
@@ -409,6 +430,66 @@ internal sealed class MainForm : Form
 
     // ───────── お守り ─────────
 
+    private async Task DetectCharmSavesAsync()
+    {
+        string? previous;
+        List<CemuSaveSlot> slots;
+        try
+        {
+            (previous, slots) = await Task.Run(() =>
+            {
+                var path = CharmStore.LoadSaveLocation();
+                return (path, CemuSaveDiscovery.Find(CemuSaveDiscovery.InstallationFolders(), path, data.SkillSystems));
+            });
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            // 自動検出が利用できない環境でもファイルは手動で選べる。
+            return;
+        }
+        if (IsDisposed || Disposing || slots.Count == 0) return;
+        ApplyDetectedSaves(slots, previous);
+    }
+
+    private void ApplyDetectedSaves(List<CemuSaveSlot> slots, string? previous)
+    {
+        foreach (var slot in slots)
+            if (IndexOfSave(slot.FilePath) < 0) ownedSaveBox.Items.Add(slot);
+
+        var selected = slots.FirstOrDefault(s => string.Equals(s.FilePath, previous, StringComparison.OrdinalIgnoreCase));
+        if (selected == null && string.IsNullOrEmpty(previous) && slots.Count == 1) selected = slots[0];
+        if (ownedCharmPath == null && selected != null)
+        {
+            ownedCharmPath = selected.FilePath;
+            ShowOwnedCharmCount(selected.FilePath, selected.Inventory);
+        }
+        else if (ownedCharmPath == null)
+            ownedCharmLabel.Text = $"セーブが {slots.Count} 件見つかりました。使うキャラクターを選んでください。";
+
+        ownedSaveBox.SelectedIndex = IndexOfSave(ownedCharmPath);
+        if (!charmModeChosen) ownedCharmRadio.Checked = true;
+        ownedSaveBox.Visible = ShowSaveChoices;
+    }
+
+    private int IndexOfSave(string? path) => ownedSaveBox.Items.Cast<CemuSaveSlot>().ToList()
+        .FindIndex(s => string.Equals(s.FilePath, path, StringComparison.OrdinalIgnoreCase));
+
+    private void ChooseCharmSave(string path)
+    {
+        charmModeChosen = true;
+        ownedCharmPath = path;
+        ownedSaveBox.SelectedIndex = IndexOfSave(path);
+        ownedCharmRadio.Checked = true;
+        ownedSaveBox.Visible = ShowSaveChoices;
+        try { CharmStore.RememberSaveLocation(path); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        { statusLabel.Text = "セーブは読み込みましたが、選択先を記憶できませんでした。"; }
+    }
+
+    private void ShowOwnedCharmCount(string path, CemuCharmInventory inventory) =>
+        ownedCharmLabel.Text = $"{Path.GetFileName(path)}  所持護石 {inventory.Charms.Count} 種類"
+            + (inventory.Skipped > 0 ? $"（判別できない {inventory.Skipped} 件を除外）" : "");
+
     private List<Charm>? SelectCharmSave()
     {
         using var dialog = new OpenFileDialog
@@ -423,8 +504,7 @@ internal sealed class MainForm : Form
             : Path.GetDirectoryName(ownedCharmPath);
         if (Directory.Exists(directory)) dialog.InitialDirectory = directory;
         if (dialog.ShowDialog(this) != DialogResult.OK || ReadOwnedCharms(dialog.FileName) is not { } charms) return null;
-        ownedCharmPath = dialog.FileName;
-        ownedCharmRadio.Checked = true;
+        ChooseCharmSave(dialog.FileName);
         return charms;
     }
 
@@ -433,8 +513,8 @@ internal sealed class MainForm : Form
         try
         {
             var inventory = CemuCharmInventory.Read(path, data.SkillSystems);
-            ownedCharmLabel.Text = $"{Path.GetFileName(path)}  所持護石 {inventory.Charms.Count} 種類"
-                + (inventory.Skipped > 0 ? $"（判別できない {inventory.Skipped} 件を除外）" : "");
+            ShowOwnedCharmCount(path, inventory);
+            if (IndexOfSave(path) < 0) ownedSaveBox.Items.Add(new CemuSaveSlot(path, inventory));
             return inventory.Charms;
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException)
@@ -526,6 +606,7 @@ internal sealed class MainForm : Form
 
     private async Task RunSearchAsync()
     {
+        charmModeChosen = true;
         var requirements = requirementListBox.Items.Cast<SkillItem>()
             .Select(i => new SkillRequirement(i.System.System, i.Activation.Points, i.Activation.Name)).ToList();
         if (requirements.Count == 0)
@@ -539,6 +620,12 @@ internal sealed class MainForm : Form
         List<Charm> charms = autoCharm ? [] : [charmEditor.Charm];
         if (ownedCharmRadio.Checked)
         {
+            if (ownedCharmPath == null && ownedSaveBox.Items.Count > 0)
+            {
+                ownedSaveBox.Focus();
+                ownedSaveBox.DroppedDown = true;
+                return;
+            }
             var owned = ownedCharmPath == null ? SelectCharmSave() : ReadOwnedCharms(ownedCharmPath);
             if (owned == null) return;
             if (owned.Count == 0)

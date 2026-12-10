@@ -17,7 +17,7 @@
 
 ## 2. データ（src/Mh3gSim.Core/Data、exe に埋め込み）
 
-所持護石の検索では、日本版MH3G HDのキャラクターセーブを読み取り専用で開く。`CemuCharmInventory` がサイズとヘッダーを確認し、装備BOXと現在装備中のレコードから護石のスロット数、スキル系統ID、符号付きポイントを読み取る。各系統の `saveId` は `skills.json` に記録する。選択したファイルのパスはアプリを閉じるまでメモリに保持する。[日本版セーブのヘッダー](https://github.com/MHToolkit/mh-save-sync/blob/9dd85af7b341d6203ce89dd67f6fce039b4b3f69/crates/mh3g-save-convert/src/profile.rs)・[装備レコードの形式](https://github.com/MHToolkit/mh-save-sync/blob/9dd85af7b341d6203ce89dd67f6fce039b4b3f69/crates/mh3g-save-convert/src/transforms.rs)・[日本語のスキル系統ID](https://github.com/AthenaADP/MH3U-ASS/blob/add230fafff114d906455aee9d09007e769517ce/Athena%27s%20ASS%20MH3G/Data/skills.txt)
+所持護石の検索では、日本版MH3G HDのキャラクターセーブを読み取り専用で開く。`CemuCharmInventory` がサイズとヘッダーを確認し、装備BOXと現在装備中のレコードから護石のスロット数、スキル系統ID、符号付きポイントを読み取る。各系統の `saveId` は `skills.json` に記録する。起動時にCemuの設定（mlc_path）と標準・ポータブル配置から日本版のセーブを探す。明示的に選んだパスはシミュレーター側の設定に保存する。[日本版セーブのヘッダー](https://github.com/MHToolkit/mh-save-sync/blob/9dd85af7b341d6203ce89dd67f6fce039b4b3f69/crates/mh3g-save-convert/src/profile.rs)・[装備レコードの形式](https://github.com/MHToolkit/mh-save-sync/blob/9dd85af7b341d6203ce89dd67f6fce039b4b3f69/crates/mh3g-save-convert/src/transforms.rs)・[日本語のスキル系統ID](https://github.com/AthenaADP/MH3U-ASS/blob/add230fafff114d906455aee9d09007e769517ce/Athena%27s%20ASS%20MH3G/Data/skills.txt)
 
 データ JSON が正本 (手で直す前提)。どのファイルも 1 件 = 1 行で、GameData が読み込み時にシミュレーター内部の形 (部位番号・可否フラグ・耐性配列) に変換する。
 

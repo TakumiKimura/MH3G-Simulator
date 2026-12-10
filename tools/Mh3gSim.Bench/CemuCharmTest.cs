@@ -17,6 +17,7 @@ internal static class CemuCharmTest
         attack.CopyTo(bytes, 0x1160);
         bytes[0x1160 + 4] = 254; // 未知の系統
         var inventory = CemuCharmInventory.Read(new MemoryStream(bytes), data.SkillSystems);
+        if (!CheckDiscovery(data, bytes)) return 1;
         if (inventory.Skipped != 1 || inventory.Charms.Count != 2
             || !inventory.Charms[0].SameContent(new() { Skill1 = "攻撃", Points1 = 6, Skill2 = "毒", Points2 = -5, Slots = 2 })
             || !inventory.Charms[1].SameContent(new() { Skill1 = "自動防御", Points1 = 10 })) return 1;
@@ -45,5 +46,41 @@ internal static class CemuCharmTest
         }
         Console.WriteLine("cemu-test: OK");
         return 0;
+    }
+
+    private static bool CheckDiscovery(GameData data, byte[] save)
+    {
+        var root = Directory.CreateTempSubdirectory("mh3g-discovery-");
+        try
+        {
+            string AccountFolder(string mlc, string account) =>
+                Directory.CreateDirectory(Path.Combine(mlc, "usr", "save", "00050000", "10104d00", "user", account)).FullName;
+            var regular = Path.Combine(root.FullName, "Cemu");
+            var portable = Directory.CreateDirectory(Path.Combine(root.FullName, "bundle", "portable")).FullName;
+            var account = AccountFolder(Path.Combine(regular, "mlc01"), "80000001");
+            var first = Path.Combine(account, "user1");
+            File.WriteAllBytes(first, save);
+            File.WriteAllBytes(Path.Combine(account, "user2"), new byte[save.Length]); // 同じサイズの別形式
+            File.WriteAllBytes(Path.Combine(account, "user4"), save);
+            File.WriteAllBytes(Path.Combine(AccountFolder(Path.Combine(regular, "mlc01"), "common"), "user3"), save);
+            File.WriteAllText(Path.Combine(regular, "settings.xml"), "<broken");
+            if (CemuSaveDiscovery.Find([regular], null, data.SkillSystems).Single().FilePath != first) return false;
+
+            var custom = Path.Combine(root.FullName, "custom-mlc");
+            var second = Path.Combine(AccountFolder(custom, "80000002"), "user3");
+            File.WriteAllBytes(second, save);
+            File.WriteAllBytes(Path.Combine(AccountFolder(Path.Combine(portable, "mlc01"), "80000001"), "user1"), save);
+            foreach (var configured in new[] { Path.GetRelativePath(portable, custom), custom })
+            {
+                new System.Xml.Linq.XDocument(new System.Xml.Linq.XElement("content",
+                    new System.Xml.Linq.XElement("mlc_path", configured))).Save(Path.Combine(portable, "settings.xml"));
+                var found = CemuSaveDiscovery.Find([regular, Path.GetDirectoryName(portable)!, portable], first, data.SkillSystems);
+                if (!found.Select(s => s.FilePath).ToHashSet().SetEquals([first, second]) || found.Count != 2) return false;
+            }
+            var remembered = CemuSaveDiscovery.Find([], second, data.SkillSystems);
+            return remembered.Count == 1 && remembered[0].FilePath == second &&
+                CemuSaveDiscovery.Find([], Path.Combine(account, "missing"), data.SkillSystems).Count == 0;
+        }
+        finally { root.Delete(recursive: true); }
     }
 }
