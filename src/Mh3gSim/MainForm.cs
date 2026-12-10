@@ -46,6 +46,9 @@ internal sealed class MainForm : Form
     private readonly CharmEditor charmEditor;
     private readonly RadioButton charmInputRadio = new() { Text = "入力したお守りで検索", Checked = true, AutoSize = true };
     private readonly RadioButton charmAutoRadio = new() { Text = "自動計算 (成立するお守りを探す)", AutoSize = true };
+    private readonly RadioButton ownedCharmRadio = new() { Text = "所持護石で検索", AutoSize = true };
+    private readonly Label ownedCharmLabel = new() { Text = "セーブファイルを選んでください。", AutoSize = true };
+    private string? ownedCharmPath;
     /// <summary>自動計算で候補にするお守りのテーブル (先頭は「すべて」)。</summary>
     private readonly ComboBox charmTableBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 70, Enabled = false };
     /// <summary>入力中のお守りが出るテーブル (自分のテーブルを調べる手がかり)。</summary>
@@ -239,11 +242,16 @@ internal sealed class MainForm : Form
     {
         var group = new GroupBox
         {
-            Text = "お守り (スキル1 を「（なし）」でお守りなし・自動保存)",
+            Text = "お守り",
             Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
         };
-        var modes = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
-        modes.Controls.AddRange([charmInputRadio, charmAutoRadio]);
+        var modes = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, Margin = new Padding(0) };
+        var browse = new Button { Text = "Cemuのセーブを選択…", AutoSize = true };
+        modes.Controls.Add(charmInputRadio, 0, 0);
+        modes.Controls.Add(charmAutoRadio, 1, 0);
+        modes.Controls.Add(ownedCharmRadio, 0, 1);
+        modes.Controls.Add(browse, 1, 1);
+        browse.Click += (_, _) => SelectCharmSave();
         var tableRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
         var tableCaption = new Label { Text = "自動計算で使うテーブル", AutoSize = true, Padding = new Padding(3, 5, 0, 0) };
         tableRow.Controls.AddRange([tableCaption, charmTableBox]);
@@ -252,18 +260,23 @@ internal sealed class MainForm : Form
         stack.Controls.Add(tableRow);
         stack.Controls.Add(charmEditor);
         stack.Controls.Add(charmTablesLabel);
+        stack.Controls.Add(ownedCharmLabel);
         group.Controls.Add(stack);
         charmEditor.CharmChanged += (_, _) =>
         {
             SaveCharm();
             UpdateCharmTablesLabel();
         };
-        // 自動計算の時は入力欄を使わず、テーブルの絞り込みを使う
-        charmAutoRadio.CheckedChanged += (_, _) =>
+        void UpdateMode()
         {
-            charmEditor.Enabled = !charmAutoRadio.Checked;
-            charmTableBox.Enabled = charmAutoRadio.Checked;
-        };
+            charmEditor.Visible = charmTablesLabel.Visible = charmInputRadio.Checked;
+            charmEditor.Enabled = charmInputRadio.Checked;
+            tableRow.Visible = charmTableBox.Enabled = charmAutoRadio.Checked;
+            ownedCharmLabel.Visible = ownedCharmRadio.Checked;
+        }
+        foreach (var radio in new[] { charmInputRadio, charmAutoRadio, ownedCharmRadio })
+            radio.CheckedChanged += (_, _) => UpdateMode();
+        UpdateMode();
         return group;
     }
 
@@ -396,6 +409,41 @@ internal sealed class MainForm : Form
 
     // ───────── お守り ─────────
 
+    private List<Charm>? SelectCharmSave()
+    {
+        using var dialog = new OpenFileDialog
+        {
+            Title = "日本版MH3G HDのキャラクターセーブを選択",
+            Filter = "キャラクターセーブ (user1・user2・user3)|user1;user2;user3|すべてのファイル|*.*",
+            RestoreDirectory = true,
+        };
+        var directory = ownedCharmPath == null
+            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                "Cemu", "mlc01", "usr", "save", "00050000", "10104d00", "user")
+            : Path.GetDirectoryName(ownedCharmPath);
+        if (Directory.Exists(directory)) dialog.InitialDirectory = directory;
+        if (dialog.ShowDialog(this) != DialogResult.OK || ReadOwnedCharms(dialog.FileName) is not { } charms) return null;
+        ownedCharmPath = dialog.FileName;
+        ownedCharmRadio.Checked = true;
+        return charms;
+    }
+
+    private List<Charm>? ReadOwnedCharms(string path)
+    {
+        try
+        {
+            var inventory = CemuCharmInventory.Read(path, data.SkillSystems);
+            ownedCharmLabel.Text = $"{Path.GetFileName(path)}  所持護石 {inventory.Charms.Count} 種類"
+                + (inventory.Skipped > 0 ? $"（判別できない {inventory.Skipped} 件を除外）" : "");
+            return inventory.Charms;
+        }
+        catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            MessageBox.Show(this, exception.Message, "護石を読み込めません", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return null;
+        }
+    }
+
     /// <summary>保存済みのお守りを読み込む (以前の版で複数登録していた場合は先頭の 1 つを使う)。</summary>
     private void LoadCharm()
     {
@@ -488,11 +536,24 @@ internal sealed class MainForm : Form
 
         if (ReadArmorCondition() is not { } filters) return;
         var autoCharm = charmAutoRadio.Checked;
+        List<Charm> charms = autoCharm ? [] : [charmEditor.Charm];
+        if (ownedCharmRadio.Checked)
+        {
+            var owned = ownedCharmPath == null ? SelectCharmSave() : ReadOwnedCharms(ownedCharmPath);
+            if (owned == null) return;
+            if (owned.Count == 0)
+            {
+                MessageBox.Show(this, "このキャラクターには検索に使える所持護石がありません。", Text);
+                return;
+            }
+            charms = owned;
+        }
         var condition = filters with
         {
             Requirements = requirements,
             WeaponSlots = (int)weaponSlotBox.Value,
-            Charms = autoCharm ? [] : [charmEditor.Charm],
+            Charms = charms,
+            OwnedCharmSlot = ownedCharmRadio.Checked ? Path.GetFileName(ownedCharmPath) : null,
             AvoidNegativeSkills = avoidNegativeBox.Checked,
             MaxResults = (int)maxResultsBox.Value,
         };

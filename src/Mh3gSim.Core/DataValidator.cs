@@ -25,6 +25,9 @@ public static class DataValidator
 
     private static void ValidateSkills(GameData data, List<string> problems)
     {
+        if (data.SkillSystems.Any(s => s.SaveId is < 2 or > 255)
+            || data.SkillSystems.Select(s => s.SaveId).Distinct().Count() != data.SkillSystems.Count)
+            problems.Add($"{GameData.SkillFile}: セーブ用の系統ID（saveId）の範囲または重複を確認してください");
         foreach (var group in data.SkillSystems.GroupBy(s => s.System).Where(g => g.Count() > 1))
             problems.Add($"{GameData.SkillFile}: 系統「{group.Key}」が重複");
         foreach (var system in data.SkillSystems)

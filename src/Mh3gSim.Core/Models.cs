@@ -51,6 +51,7 @@ public sealed class SkillActivation
 public sealed class SkillSystem
 {
     public string System { get; init; } = "";
+    public int SaveId { get; init; }
     public List<SkillActivation> Activations { get; init; } = [];
 }
 
@@ -135,6 +136,7 @@ public sealed record SearchCondition
     public QuestProgress? Progress { get; init; }
     public int WeaponSlots { get; init; }
     public List<Charm> Charms { get; init; } = [];
+    public string? OwnedCharmSlot { get; init; }
     public bool AvoidNegativeSkills { get; init; } = true;
     public HashSet<int> ExcludedArmorIds { get; init; } = [];
     /// <summary>部位番号ごとに必ず装備する防具。</summary>

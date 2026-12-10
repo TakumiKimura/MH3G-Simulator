@@ -72,9 +72,12 @@ public static class ResultTextFormatter
         if (condition.FixedArmors.Count > 0)
             text.AppendLine("  固定防具: " + string.Join("、", condition.FixedArmors.OrderBy(p => p.Key)
                 .Select(p => $"{ArmorParts.Names[p.Key]} {p.Value.Name}")));
-        text.AppendLine(charmSearch == null
-            ? $"  お守り: {string.Join(" / ", condition.Charms)}"
-            : $"  お守り: 自動計算 (成立に必要なお守りを探す、{(charmSearch.Table is { } table ? $"テーブル {table} で出るお守り" : "全テーブルのお守り")})");
+        if (charmSearch != null)
+            text.AppendLine($"  お守り: 自動計算 (成立に必要なお守りを探す、{(charmSearch.Table is { } table ? $"テーブル {table} で出るお守り" : "全テーブルのお守り")})");
+        else if (condition.OwnedCharmSlot != null)
+            text.AppendLine($"  お守り: {condition.OwnedCharmSlot} の所持護石 {condition.Charms.Count} 種類");
+        else
+            text.AppendLine($"  お守り: {string.Join(" / ", condition.Charms)}");
         text.AppendLine($"  結果: {results.Count} 件");
 
         for (var i = 0; i < results.Count; i++)

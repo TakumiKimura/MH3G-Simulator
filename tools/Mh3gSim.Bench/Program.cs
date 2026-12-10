@@ -10,6 +10,9 @@ catch (DataLoadException exception)
     Console.WriteLine("check-data: NG (読み込み失敗)\n  " + exception.Message);
     return 1;
 }
+if (args is ["--cemu-test"] or ["--cemu-test", _])
+    return CemuCharmTest.Run(data, args.Length == 2 ? args[1] : null);
+
 var requirements = args.Where(a => a.Contains(':') && !a.StartsWith("charm=") && !File.Exists(a)).Select(a =>
 {
     var pieces = a.Split(':');
