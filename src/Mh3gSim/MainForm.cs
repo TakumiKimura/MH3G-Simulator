@@ -94,8 +94,16 @@ internal sealed class MainForm : Form
 
         var split = new SplitContainer { Dock = DockStyle.Fill, FixedPanel = FixedPanel.Panel1 };
         Controls.Add(split);
-        Load += (_, _) => split.SplitterDistance = 440;
-        split.Panel1.Controls.Add(BuildConditionPanel());
+        var conditions = BuildConditionPanel();
+        split.Panel1.AutoScroll = true;
+        split.Panel1.Controls.Add(conditions);
+        void UpdateScrollWidth() => split.Panel1.AutoScrollMinSize = new Size(conditions.PreferredSize.Width, 0);
+        Load += (_, _) =>
+        {
+            UpdateScrollWidth();
+            split.SplitterDistance = Math.Max(440, split.Panel1.AutoScrollMinSize.Width);
+        };
+        conditions.DpiChangedAfterParent += (_, _) => UpdateScrollWidth();
         split.Panel2.Controls.Add(BuildResultPanel());
 
         RefreshSkillList();
@@ -110,6 +118,7 @@ internal sealed class MainForm : Form
     private Control BuildConditionPanel()
     {
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, Padding = new Padding(6) };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
@@ -124,7 +133,8 @@ internal sealed class MainForm : Form
         AddLabeled(basicGrid, "最大表示件数", maxResultsBox);
         basicGrid.Controls.Add(avoidNegativeBox);
         basicGrid.SetColumnSpan(avoidNegativeBox, 2);
-        var progressButton = new Button { Text = "村・港の進行度　制限なし…", AutoSize = true, Dock = DockStyle.Fill };
+        var progressButton = new Button { Text = "村・港の進行度　制限なし…", AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Fill };
         basicGrid.Controls.Add(progressButton);
         basicGrid.SetColumnSpan(progressButton, 4);
         progressButton.Click += (_, _) =>
@@ -261,7 +271,8 @@ internal sealed class MainForm : Form
         var tableRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
         var tableCaption = new Label { Text = "自動計算で使うテーブル", AutoSize = true, Padding = new Padding(3, 5, 0, 0) };
         tableRow.Controls.AddRange([tableCaption, charmTableBox]);
-        var stack = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 1 };
+        var stack = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 1 };
+        stack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         stack.Controls.Add(modes);
         stack.Controls.Add(tableRow);
         stack.Controls.Add(charmEditor);
