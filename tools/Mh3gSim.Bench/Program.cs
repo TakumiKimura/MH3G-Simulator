@@ -31,6 +31,47 @@ var condition = new SearchCondition
         return new Charm { Skill1 = p[0], Points1 = int.Parse(p[1]), Skill2 = p[2], Points2 = int.Parse(p[3]), Slots = int.Parse(p[4]) };
     }).DefaultIfEmpty(Charm.None).ToList(),
 };
+if (args.Contains("--progress-test"))
+{
+    var failures = new List<string>();
+    void Check(bool ok, string test) { if (!ok) failures.Add(test); }
+    bool Available(string name, QuestProgress progress) =>
+        data.Armors.Single(a => a.Name == name).Routes.Any(progress.Allows);
+    var village1 = new QuestProgress(1, 0);
+    Check(Available("アロイヘルム", village1) && !Available("アロイメイル", village1)
+        && Available("アロイメイル", new(3, 0)) && Available("アロイメイル", new(0, 1)), "部位ごとの村・港ルート");
+    Check(!Available("ヘリオスＸメイル", new(5, 0)) && !Available("ヘリオスＸメイル", new(0, 6))
+        && Available("ヘリオスＸメイル", new(5, 6)), "村と港の複合条件");
+    Check(!Available("エスカドラワイズ", new(10, 5)) && Available("エスカドラワイズ", new(11, 0))
+        && Available("エスカドラワイズ", new(0, 5, Events: true)), "村最終とイベントの別経路");
+    Check(!Available("アビスヘルム", new(0, 40)) && Available("アビスヘルム", new(0, 70))
+        && !Available("アビスヘルム", new(0, 7, Events: true)) && Available("アビスヘルム", new(0, 8, Events: true)), "HR解放境界");
+    Check(!Available("剣聖のピアス", new(11, 70)) && Available("剣聖のピアス", new(0, 7, Arena: true)), "闘技報酬");
+    var all = new QuestProgress(11, 70, true, true, true);
+    Check(data.Armors.All(a => a.Routes.Any(all.Allows)) && data.Decorations.All(d => d.Routes.Any(all.Allows)), "全装備に経路がある");
+
+    // レザー一式の1穴×2と武器3穴。攻撃+3のお守りから10点に届くのは攻撃珠【３】の解放後。
+    var searcher = new SkillSearcher(data);
+    var charm = new Charm { Skill1 = "攻撃", Points1 = 3 };
+    var early = new SearchCondition { Progress = village1, WeaponSlots = 3, Charms = [charm],
+        FixedArmors = data.Armors.Where(a => a.Name.StartsWith("レザー") && a.Rarity == 1).ToDictionary(a => a.Part),
+        Requirements = [new("攻撃", 10, "攻撃力UP【小】")] };
+    var late = early with { Progress = new(8, 0) };
+    var token = CancellationToken.None;
+    Check(searcher.Search(early, null, token).Results.Count == 0
+        && searcher.Search(late, null, token).Results.Single().Decorations.Any(d => d.Decoration.Name == "攻撃珠【３】"), "珠の進行度を通常検索に適用");
+    var finder = new CharmFinder(searcher);
+    CharmRequirement[] candidates = [new() { Points = [3], Slots = 0 }];
+    Check(finder.Find(early, candidates, null, token).Suggestions.Count == 0
+        && finder.Find(late, candidates, null, token).Suggestions.Count > 0, "お守り自動計算");
+    var gather = early with { Requirements = [new("高速収集", 10, "高速収集")] };
+    var basis = searcher.Search(gather, null, token).Results.Single();
+    bool CanAddAttack(QuestProgress? p) => searcher.CheckAdditionalSkills(gather with { Progress = p }, basis, charm, token)
+        .First(s => s.Skill.System == "攻撃").Example != null;
+    Check(!CanAddAttack(village1) && CanAddAttack(late.Progress), "追加スキル提案");
+    Console.WriteLine(failures.Count == 0 ? "progress-test: OK" : "progress-test: NG " + string.Join(" / ", failures));
+    return failures.Count == 0 ? 0 : 1;
+}
 if (args.Contains("--equipment-test"))
 {
     // レザー一式では採取+2に珠だけで届く。酸素無限を足すには頭の交換も必要。

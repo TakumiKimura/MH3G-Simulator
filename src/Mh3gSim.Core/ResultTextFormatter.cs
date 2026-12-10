@@ -18,6 +18,7 @@ public static class ResultTextFormatter
             var armor = result.Armors[part];
             var skills = string.Join(" ", armor.Skills.Select(s => $"{s.Key}{s.Value:+0;-0}"));
             text.AppendLine($"  {ArmorParts.Names[part]}: {armor.Name}  [{SlotMarks(armor.Slots)}] レア{armor.Rarity} 防{armor.Defense}→{armor.MaxDefense}  {skills}");
+            text.AppendLine("        入手時期: " + string.Join(" または ", armor.Routes.AsEnumerable()));
             var equivalents = result.Equivalents[part];
             if (equivalents.Count > 0)
             {
@@ -67,6 +68,7 @@ public static class ResultTextFormatter
         text.AppendLine("  スキル: " + string.Join("、", condition.Requirements.Select(r => $"{r.ActivationName}({r.System} {r.Points})")));
         text.AppendLine($"  職業: {(condition.IsGunner ? "ガンナー" : "剣士")} / 性別: {(condition.IsFemale ? "女" : "男")} / レア度上限: {condition.MaxRarity} / 武器スロット: {condition.WeaponSlots}");
         text.AppendLine($"  マイナススキル: {(condition.AvoidNegativeSkills ? "発動させない" : "発動を許す")}");
+        text.AppendLine($"  進行度: {condition.Progress?.ToString() ?? "制限なし"}");
         if (condition.FixedArmors.Count > 0)
             text.AppendLine("  固定防具: " + string.Join("、", condition.FixedArmors.OrderBy(p => p.Key)
                 .Select(p => $"{ArmorParts.Names[p.Key]} {p.Value.Name}")));

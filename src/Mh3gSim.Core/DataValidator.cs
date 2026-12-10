@@ -42,6 +42,7 @@ public static class DataValidator
         foreach (var armor in data.Armors)
         {
             var label = $"{GameData.ArmorFile}: id {armor.Id} ({armor.Name})";
+            ValidateRoutes(armor.Routes, label, problems);
             if (string.IsNullOrWhiteSpace(armor.Name)) problems.Add($"{label}: 名前が空");
             if (armor.Slots is < 0 or > MaxSlots) problems.Add($"{label}: slots {armor.Slots} (0〜{MaxSlots})");
             if (armor.Rarity is < 1 or > MaxRarity) problems.Add($"{label}: rarity {armor.Rarity} (1〜{MaxRarity})");
@@ -60,11 +61,20 @@ public static class DataValidator
         foreach (var decoration in data.Decorations)
         {
             var label = $"{GameData.DecorationFile}: {decoration.Name}";
+            ValidateRoutes(decoration.Routes, label, problems);
             if (decoration.Slots is < 1 or > MaxSlots) problems.Add($"{label}: slots {decoration.Slots} (1〜{MaxSlots})");
             if (decoration.Skills.Count(kv => kv.Value > 0) != 1) problems.Add($"{label}: プラスのスキルがちょうど 1 つではない");
             foreach (var skill in decoration.Skills.Keys.Where(k => !systems.Contains(k)))
                 problems.Add($"{label}: スキル「{skill}」が {GameData.SkillFile} に無い");
         }
+    }
+
+    private static void ValidateRoutes(QuestRoute[] routes, string label, List<string> problems)
+    {
+        if (routes.Length == 0 || routes.Any(r => r.Village is < 0 or > 11
+            || r.Port is not (>= 0 and <= 8 or 40 or 70) || (r.Village == 0 && r.Port == 0)
+            || !Enum.IsDefined(r.Special) || (r.Special != QuestUnlock.None && r.Port == 0)))
+            problems.Add($"{label}: 入手経路（routes）の条件を確認してください");
     }
 
     private static void ValidateCharms(GameData data, HashSet<string> systems, List<string> problems)

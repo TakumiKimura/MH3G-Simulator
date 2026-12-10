@@ -8,6 +8,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Data\*.json" LogicalName="Data.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\..\docs\LICENSE-AthenaADP.txt" LogicalName="Data.LICENSE-AthenaADP.txt" />
   </ItemGroup>
 
   <ItemGroup>

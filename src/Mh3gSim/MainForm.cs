@@ -35,6 +35,7 @@ internal sealed class MainForm : Form
     private readonly NumericUpDown maxResultsBox = Number(10, 2000, 200);
     private readonly CheckBox avoidNegativeBox = new() { Text = "マイナススキルを発動させない", Checked = true, AutoSize = true };
     private readonly ComboBox[] fixedArmorBoxes = new ComboBox[ArmorParts.Count];
+    private QuestProgress? questProgress;
 
     // スキル
     private readonly TextBox skillFilterBox = new() { PlaceholderText = "スキル名で絞り込み", Dock = DockStyle.Top };
@@ -114,6 +115,19 @@ internal sealed class MainForm : Form
         AddLabeled(basicGrid, "最大表示件数", maxResultsBox);
         basicGrid.Controls.Add(avoidNegativeBox);
         basicGrid.SetColumnSpan(avoidNegativeBox, 2);
+        var progressButton = new Button { Text = "村・港の進行度　制限なし…", AutoSize = true, Dock = DockStyle.Fill };
+        basicGrid.Controls.Add(progressButton);
+        basicGrid.SetColumnSpan(progressButton, 4);
+        progressButton.Click += (_, _) =>
+        {
+            using var dialog = new QuestProgressForm(questProgress) { Font = Font };
+            if (dialog.ShowDialog(this) != DialogResult.OK) return;
+            questProgress = dialog.Selection;
+            progressButton.Text = questProgress is { } p
+                ? $"進行度　{QuestProgress.VillageName(p.Village)} / {QuestProgress.PortName(p.Port)}…"
+                : "村・港の進行度　制限なし…";
+            RefreshFixedArmorChoices();
+        };
         basic.Controls.Add(basicGrid);
         layout.Controls.Add(basic);
 
@@ -132,6 +146,7 @@ internal sealed class MainForm : Form
     {
         IsGunner = classBox.SelectedIndex == 1, IsFemale = genderBox.SelectedIndex == 1,
         MaxRarity = (int)rarityBox.Value, ExcludedArmorIds = [.. excludedArmorIds],
+        Progress = questProgress,
     };
 
     private Control BuildFixedArmorGroup()
@@ -455,7 +470,7 @@ internal sealed class MainForm : Form
         var unavailable = fixedArmors.Values.Where(a => !filters.AllowsArmor(a)).Select(a => a.Name).ToList();
         if (unavailable.Count > 0)
         {
-            MessageBox.Show(this, $"固定した{string.Join("、", unavailable)}は現在の条件では使えません。固定防具か基本条件を変更してください。", Text);
+            MessageBox.Show(this, $"固定した{string.Join("、", unavailable)}は現在の条件では使えません。固定防具、進行度、または基本条件を変更してください。", Text);
             return null;
         }
         return filters with { FixedArmors = fixedArmors };

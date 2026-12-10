@@ -115,6 +115,7 @@ public sealed class SkillSearcher
         private readonly string[] systems;
         private readonly int[] targets;
         private readonly DecorationSolver solver;
+        private readonly IReadOnlyList<Decoration> decorations;
         private readonly List<Candidate>[] candidates = new List<Candidate>[ArmorParts.Count];
         private readonly int[] partOrder;
         private readonly List<SearchResult> results = [];
@@ -145,12 +146,14 @@ public sealed class SkillSearcher
             this.firstMatch = firstMatch;
             systems = condition.Requirements.Select(r => r.System).ToArray();
             targets = condition.Requirements.Select(r => r.Points).ToArray();
-            solver = new DecorationSolver(systems, targets, data.Decorations);
+            decorations = condition.Progress is { } progress
+                ? data.Decorations.Where(d => d.Routes.Any(progress.Allows)).ToList() : data.Decorations;
+            solver = new DecorationSolver(systems, targets, decorations);
 
             var negative = data.SkillSystems.Where(sys => sys.Activations.Any(a => a.Points < 0)).ToArray();
             negativeSystems = negative.Select(sys => sys.System).ToArray();
             negativeThresholds = negative.Select(sys => sys.Activations.Where(a => a.Points < 0).Max(a => a.Points)).ToArray();
-            foreach (var decoration in data.Decorations)
+            foreach (var decoration in decorations)
                 decorationNegativePoints[decoration] = negativeSystems.Select(n => decoration.Skills.GetValueOrDefault(n)).ToArray();
 
             var pools = Enumerable.Range(0, ArmorParts.Count).Select(BuildPool).ToArray();
@@ -219,7 +222,7 @@ public sealed class SkillSearcher
         private string[] FindGuardSystems(List<Armor>[] pools)
         {
             var charms = condition.Charms.Count == 0 ? [Charm.None] : condition.Charms;
-            var relevantDecorations = data.Decorations
+            var relevantDecorations = decorations
                 .Where(d => systems.Any(s => d.Skills.GetValueOrDefault(s) > 0)).ToList();
             var bodyPool = pools[ArmorParts.Body];
             var torsoUpParts = pools.Count(p => p.Any(a => a.IsTorsoUp));

@@ -28,12 +28,14 @@ public sealed class Armor
     public Dictionary<string, int> Skills { get; init; } = [];
 
     public bool IsTorsoUp => Skills.ContainsKey(TorsoUpSkill);
+    public QuestRoute[] Routes { get; init; } = [];
 
     public int PointsOf(string system) => Skills.GetValueOrDefault(system);
 }
 
 public sealed class Decoration
 {
+    public QuestRoute[] Routes { get; init; } = [];
     public string Name { get; init; } = "";
     public int Slots { get; init; }
     public Dictionary<string, int> Skills { get; init; } = [];
@@ -130,6 +132,7 @@ public sealed record SearchCondition
     public bool IsGunner { get; init; }
     public bool IsFemale { get; init; }
     public int MaxRarity { get; init; } = 10;
+    public QuestProgress? Progress { get; init; }
     public int WeaponSlots { get; init; }
     public List<Charm> Charms { get; init; } = [];
     public bool AvoidNegativeSkills { get; init; } = true;
@@ -140,7 +143,8 @@ public sealed record SearchCondition
 
     public bool AllowsArmor(Armor armor) =>
         (IsGunner ? armor.Gunner : armor.Blade) && (IsFemale ? armor.Female : armor.Male)
-        && armor.Rarity <= MaxRarity && !ExcludedArmorIds.Contains(armor.Id);
+        && armor.Rarity <= MaxRarity && !ExcludedArmorIds.Contains(armor.Id)
+        && (Progress == null || armor.Routes.Any(Progress.Allows));
 
     /// <summary>お守りの候補だけを差し替えた複製。</summary>
     public SearchCondition WithCharms(List<Charm> charms) => this with { Charms = charms };

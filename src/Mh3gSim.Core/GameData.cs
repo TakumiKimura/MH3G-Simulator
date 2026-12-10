@@ -81,6 +81,7 @@ public sealed class GameData
         public string Name { get; init; } = "";
         /// <summary>両方 / 剣士 / ガンナー</summary>
         public string Class { get; init; } = "";
+        public QuestRoute[] Routes { get; init; } = [];
         /// <summary>両方 / 男 / 女</summary>
         public string Sex { get; init; } = "";
         public int Rarity { get; init; }
@@ -108,6 +109,7 @@ public sealed class GameData
                 Male = Sex is "両方" or "男",
                 Female = Sex is "両方" or "女",
                 Rarity = Rarity,
+                Routes = Routes,
                 Name = Name,
                 Defense = Defense,
                 MaxDefense = MaxDefense,
